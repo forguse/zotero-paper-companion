@@ -13,6 +13,8 @@
 .reading-scope-primary{display:flex;gap:6px;align-items:flex-start;margin:9px 0 0;font-size:12px;color:var(--green)}
 .reading-scope-primary input{margin:3px 0 0;flex:none}.reading-scope-primary span{min-width:0}
 .message-reading-detail{display:block;margin-top:5px;font-size:12px;line-height:1.8}
+#answer-selection-save{position:fixed;z-index:60;min-height:30px;max-width:calc(100vw - 8px);border-color:var(--border);border-radius:8px;background:var(--paper);color:var(--green);box-shadow:0 6px 18px var(--theme-shadow)}
+#answer-selection-save:is(:hover,:focus-visible){background:var(--soft);border-color:var(--green)}
 .note-receipt{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;padding:5px 8px;margin:5px 0;border:1px solid var(--border);border-radius:7px;background:var(--soft);color:var(--muted);font-size:12px;line-height:1.6}
 .note-receipt-actions{display:flex;gap:2px;flex:none}.note-receipt-actions button{border:0;background:transparent;box-shadow:none;color:var(--green);font-size:12px;min-height:26px;padding:2px 5px}
 .note-receipt[data-status=error]{border-color:var(--error)}.note-receipt[data-status=error] .note-receipt-status{color:var(--error)}

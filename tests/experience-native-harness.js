@@ -16,7 +16,7 @@ function startup({ rootURI }) {
    const pc = Zotero.PaperCompanion, main = Zotero.getMainWindow(); let requests = 0, lastBody, preparations = [];
    pc.request = async (_, { body, onChunk }) => {
     requests++; lastBody = JSON.parse(body);
-    const text = lastBody.messages?.[0]?.content?.includes('翻译') ? 'TRANSLATED_EXPERIENCE_RESULT' : '### 合成回答\n\n' + Array.from({ length: 18 }, (_, i) => '阅读证据 ' + (i + 1) + '：先核对研究问题、方法和实验范围，再判断结论。 This is a synthetic offline answer.').join('\n\n');
+    const text = lastBody.messages?.[0]?.content?.includes('翻译') ? 'TRANSLATED_EXPERIENCE_RESULT' : '### 合成回答\n\n' + Array.from({ length: 18 }, (_, i) => '阅读证据 ' + (i + 1) + '：**先核对研究问题**、方法和实验范围，再判断结论。 This is a synthetic offline answer.').join('\n\n') + '\n\n公式 $x^2$。';
     onChunk?.('data: ' + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 60, total_tokens: 160, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 100 } }) + '\n\n');
     return { choices: [{ message: { content: text }, finish_reason: 'stop' }] };
    };
@@ -95,6 +95,53 @@ function startup({ rootURI }) {
    // E02: saving excerpts is not navigation. Undo is guarded by the exact
    // inserted source range and preserves what the user writes afterwards.
    const before = $('note-editor').value, noteAction = () => [...assistant().querySelectorAll('.message-actions button')].find(node => node.textContent === '记入笔记');
+   const selectionSave = $('answer-selection-save'), answerBody = assistant().querySelector('.message-body');
+   const selectedText = [...answerBody.querySelectorAll('strong')].at(-1).firstChild;
+   const selection = doc.getSelection(), answerRange = doc.createRange();
+   const chooseRange = (start, offset, end, last) => {
+    answerRange.setStart(start, offset); answerRange.setEnd(end, last);
+    selection.removeAllRanges(); selection.addRange(answerRange);
+   };
+   $('messages').scrollTop = $('messages').scrollHeight; await pause();
+   check(selectionSave.hidden, 'the reply note action starts hidden without an answer selection');
+   const plannedRange = doc.createRange();
+   plannedRange.setStart(selectedText, 1); plannedRange.setEnd(selectedText, selectedText.length);
+   const selectedBounds = plannedRange.getBoundingClientRect();
+   const y = (selectedBounds.top + selectedBounds.bottom) / 2;
+   const x1 = selectedBounds.left + 1, x2 = selectedBounds.right - 1;
+   holder.focus();
+   win.windowUtils.sendMouseEvent('mousedown', x1, y, 0, 1, 0);
+   win.windowUtils.sendMouseEvent('mousemove', (x1 + x2) / 2, y, 0, 0, 0, false, 0, 1, true, false, 1);
+   win.windowUtils.sendMouseEvent('mousemove', x2, y, 0, 0, 0, false, 0, 1, true, false, 1);
+   check(selection.toString() === '核对研究问题', 'trusted pointer drag creates the intended native selected range', {selection:selection.toString(), bounds:selectedBounds.toJSON()});
+   check(selectionSave.hidden, 'the note action waits until the native drag finishes');
+   win.windowUtils.sendMouseEvent('mouseup', x2, y, 0, 1, 0);
+   await wait(() => !selectionSave.hidden, 'reply selection popup');
+   const popup = rect(selectionSave), hitSave = () => doc.elementFromPoint(popup.left+popup.width/2, popup.top+popup.height/2);
+   check(selection.toString() === '核对研究问题' && popup.left >= 0 && popup.top >= 0 && popup.right <= win.innerWidth+1 && popup.bottom <= win.innerHeight+1 && selectionSave.contains(hitSave()), 'the reply selection button is clickable and fits beside the preserved highlight');
+   await capture('experience-reply-selection');
+   const selectionRequests = requests;
+   win.windowUtils.sendMouseEvent('mousedown', popup.left+popup.width/2, popup.top+popup.height/2, 0, 1, 0);
+   win.windowUtils.sendMouseEvent('mouseup', popup.left+popup.width/2, popup.top+popup.height/2, 0, 1, 0);
+   await wait(() => assistant().querySelector('.note-receipt')?.dataset.status === 'saved', 'selected part saved');
+   selectionSave.click();
+   check(requests === selectionRequests && active('chat') && selectionSave.hidden && await IOUtils.readUTF8(paths.note) === before+'\n\n### 问答摘记\n\n**核对研究问题**\n', 'the selection appends exactly the chosen styled fragment once without leaving chat or contacting the model');
+   assistant().querySelector('.note-receipt-undo').click();
+   await wait(() => assistant().querySelector('.note-receipt-status')?.textContent === '已撤销', 'selected excerpt undone');
+   check(await IOUtils.readUTF8(paths.note) === before, 'undo restores the original Markdown after saving selected text');
+   const formulaParagraph = answerBody.querySelector('p:last-child');
+   chooseRange(selectedText, 1, formulaParagraph, formulaParagraph.childNodes.length);
+   await wait(() => !selectionSave.hidden, 'selection spanning paragraphs');
+   selectionSave.click(); await wait(() => assistant().querySelector('.note-receipt')?.dataset.status === 'saved', 'multiline selection saved');
+   check((await IOUtils.readUTF8(paths.note)).slice(before.length).includes('**核对研究问题**、方法和实验范围，再判断结论。 This is a synthetic offline answer.\n\n公式 $x^2$。'), 'multiline selections keep paragraph boundaries and the source Markdown formula');
+   assistant().querySelector('.note-receipt-undo').click();
+   await wait(() => assistant().querySelector('.note-receipt-status')?.textContent === '已撤销', 'multiline excerpt undone');
+   const questionText = $('messages').querySelector('.message.user .message-body').firstChild;
+   chooseRange(questionText, 0, questionText, questionText.length); await pause();
+   check(selectionSave.hidden, 'the note action stays hidden for selections in a question');
+   chooseRange(selectedText, 1, selectedText, selectedText.length); await wait(() => !selectionSave.hidden, 'popup before switching pages');
+   tab('notes'); check(selectionSave.hidden && await IOUtils.readUTF8(paths.note) === before, 'switching pages dismisses the popup without writing selected content');
+   selection.removeAllRanges(); tab('chat');
    noteAction().click(); await wait(() => assistant().querySelector('.note-receipt')?.dataset.status === 'saved', 'chat note receipt');
    const inserted = $('note-editor').value.slice(before.length);
    check(active('chat') && inserted.includes('合成回答') && assistant().querySelector('.note-receipt-status').textContent === '已记入笔记', 'chat excerpt stays in conversation with explicit persisted receipt');

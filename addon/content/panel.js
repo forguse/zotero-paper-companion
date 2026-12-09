@@ -65,13 +65,19 @@
   let noticeTimer=null,noticeFocus=null;
   const notice = (text, error = false) => {
     window.clearTimeout(noticeTimer);const box=$('notice');$('notice-text').textContent=text;box.hidden=!text;box.classList.toggle('error',error);box.setAttribute('role',error?'alert':'status');
-    if(text){noticeFocus=document.activeElement;box.style.top=Math.min(Math.max(8,document.querySelector('.tabs').getBoundingClientRect().bottom+6),Math.max(8,window.innerHeight-120))+'px';if(!error)noticeTimer=window.setTimeout(()=>{box.hidden=true;},Math.max(3200,Math.min(8000,text.length*85)));}
+    if(text){
+      noticeFocus=document.activeElement;
+      const connection=$('chat-connection');
+      const anchor=connection.getClientRects().length ? connection : document.querySelector('.tabs');
+      box.style.top=Math.min(Math.max(8,anchor.getBoundingClientRect().bottom+6),Math.max(8,window.innerHeight-120))+'px';
+      if(!error)noticeTimer=window.setTimeout(()=>{box.hidden=true;},Math.max(3200,Math.min(8000,text.length*85)));
+    }
   };
   control('notice-dismiss','关闭提示','close',{only:true});
   $('notice-dismiss').addEventListener('click',()=>{notice('');if(noticeFocus?.isConnected)noticeFocus.focus({preventScroll:true});});
   const run = async fn => { try { return await fn(); } catch (e) { notice(PCore.safeError(e.message), true); } };
   const uninstallReviewUI = new PCUninstallUI({document,button:$('uninstall-review-open'),review:api.uninstallReview,reveal:path=>api.revealUninstallPath(path),copy:text=>api.copy(text),notify:notice});
-  const tab = name => { const next=$('tab-'+name),changed=!next.classList.contains('active');notice("");closePopovers();readingLayout(()=>{document.querySelector('.tabs').dataset.active=name;document.querySelectorAll('.tabs button').forEach(b=>{const active=b.dataset.tab===name;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p===next));workspaceLayout();});if(changed){pageMotion?.cancel();pageMotion=motionAllowed()?next.animate([{opacity:.65},{opacity:1}],{duration:100,easing:'ease-out'}):null;}updateGuide();if(name==='notes')noteReceiptUI?.showLatest($('note-latest-receipt')); };
+  const tab = name => { const next=$('tab-'+name),changed=!next.classList.contains('active');notice("");hideAnswerNote();closePopovers();readingLayout(()=>{document.querySelector('.tabs').dataset.active=name;document.querySelectorAll('.tabs button').forEach(b=>{const active=b.dataset.tab===name;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p===next));workspaceLayout();});if(changed){pageMotion?.cancel();pageMotion=motionAllowed()?next.animate([{opacity:.65},{opacity:1}],{duration:100,easing:'ease-out'}):null;}updateGuide();if(name==='notes')noteReceiptUI?.showLatest($('note-latest-receipt')); };
   const on = (id, fn) => $(id).addEventListener("click", () => run(fn));
   for(const [group,selector]of Object.entries({connection:'#settings-provider',api:'#settings-deepseek',translation:'#settings-translation',questions:'#settings-questions',prompts:'#settings-prompts',vocabulary:'#settings-vocabulary',general:'.settings-save',appearance:'#settings-appearance',formula:'#settings-formula',chat:'#chat-options','translation-options':'#translation-settings','summary-options':'.highlights-config','notes-options':'#note-insert-options,#translation-save-options',materials:'#material-options',screenshot:'#screenshot-options',layout:'#settings-storage'})){
     for(const host of document.querySelectorAll(selector)){host.dataset.settingsSaveGroup=group;const status=document.createElement('span');status.className='settings-save-state';status.setAttribute('role','status');status.setAttribute('aria-live','polite');host.append(status);}
@@ -183,7 +189,9 @@
     $('chat-focus').title = focused ? '恢复标题与导航；Esc 也可退出' : '收起标题、导航和输入区，专注阅读回复';
     const optionsOpen = readingFocus ? focusOptionsOpen : !layoutValue('chatOptionsCollapsed');
     fold($('chat-options'),optionsOpen); $('chat-options-toggle').setAttribute('aria-expanded', String(optionsOpen));
-    const provider = { deepseek:'DeepSeek', chatgpt:'ChatGPT' }[api.settings.chatProvider];
+    const engine = api.settings.chatProvider;
+    $('chat-connection').hidden = engine !== 'chatgpt' || (focused && !optionsOpen);
+    const provider = { deepseek:'DeepSeek', chatgpt:'ChatGPT' }[engine];
     const model = $('model').selectedOptions[0]?.textContent || '';
     const optionsLabel=optionsOpen?'收起模型与工具':'模型：'+(provider?provider+(model?' · '+model:''):'点击选择');
     control('chat-options-toggle',optionsLabel,'chevron',{disclosure:true});$('chat-options-toggle').title=optionsLabel;$('chat-options-toggle').setAttribute('aria-label',optionsLabel);
@@ -229,9 +237,8 @@
     $("provider").value = provider;
     $("status").textContent = s.state === "online" ? (s.inferenceVerified ? "可用" : "已授权") : s.state === "connecting" ? "连接中" : "未连接";
     $("status").className = "status " + s.state;
-    $("connect").hidden = provider !== "chatgpt";
-    $("status").hidden = provider !== "chatgpt";
-    $("connect").textContent = s.state === "online" ? "断开" : s.state === "connecting" ? "取消" : "连接 ChatGPT";
+    $("connect").textContent = s.state === "online" ? "断开 ChatGPT" : s.state === "connecting" ? "取消连接" : "连接 ChatGPT";
+    $("connect").classList.toggle("primary", s.state === "offline");
     if (provider === "deepseek") options($("model"), [["deepseek-flash", "Flash"],["deepseek-v4-pro", "Pro"]], s.settings.chatDeepseekModel);
     else if (provider === "chatgpt") options($("model"), s.models.length ? s.models.map(m => [m.id, m.name]) : [["", "连接后选择模型"]], s.settings.model);
     else options($("model"), [["", "先选择引擎"]]);
@@ -346,12 +353,14 @@
     if (rev !== revision) return;
     options($("paper"), list.length ? list.map(p => [p.id, p.title]) : [["", "未打开 PDF · 通用对话"]], next?.id);
     if (initialized && paper?.key === next?.key && noteReady) return;
+    hideAnswerNote();
     if(initialized)promptDrafts.remember(key(),promptDraft());
     initialized = true;
     if (sending) api.stop();
     activeChatSession=null;activeMaterialID=null;
     paper = next;vocabularyUI.refreshPaper();planController?.abort(); prereadPlan=null;readingSnapshot=null;readingStatusRevision++;window.clearTimeout(readingCheckTimer);readingCheckAttempts=0;$('preread-status').textContent='';$('preread-plan-info').textContent='先在本机准备文字，再开始预读。准备不调用模型。'; selected = null; comparisonIDs = new Set(); attach(null); $("prompt").value = ""; resizePrompt(); $("page-range").hidden = true; $("range-toggle").setAttribute("aria-expanded", "false"); document.body.classList.remove("range-open");
     if ($('reading-dialog').open) { api.readingSearchController?.abort(); $('reading-dialog').close(); }
+    prereadControls();
     noteReady = false; noteText = ''; $("note-editor").value = ''; $("note-editor").disabled = true; noteUI.setDocument('loading', '', true); $("save-status").textContent = '正在读取本篇笔记…';noteReceiptUI?.setPaper();$('note-latest-receipt').replaceChildren();
     featureControls(); await refreshFolder();
     if (rev !== revision) return;
@@ -371,6 +380,74 @@
   chatView = new PCChatView({root:$('messages'),latest:$('chat-latest'),refresh:()=>run(renderMessages)});
   let messageDetailSerial = 0;
   const messageReceipts = new WeakMap();
+  const answerNotes = new WeakMap();
+  const answerSave = $('answer-selection-save'), messages = $('messages');
+  let answerSelection = null;
+  let selectingAnswer = false;
+
+  function hideAnswerNote() {
+    answerSelection = null;
+    answerSave.hidden = true;
+  }
+
+  function showAnswerNote() {
+    if (selectingAnswer) return;
+    if (!paper || !noteReady || !$('tab-chat').classList.contains('active')) return hideAnswerNote();
+    const selection = document.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return hideAnswerNote();
+    const anchor = selection.anchorNode, target = anchor.nodeType === 1 ? anchor : anchor.parentElement;
+    const body = target?.closest?.('.message.assistant > .message-body');
+    const action = answerNotes.get(body);
+    if (!action || action.ownerKey !== key()) return hideAnswerNote();
+    const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
+    if (ranges.some(range => !body.contains(range.startContainer) || !body.contains(range.endContainer))) return hideAnswerNote();
+    const viewport = messages.getBoundingClientRect();
+    const rects = ranges.flatMap(range => [...range.getClientRects()]).filter(rect =>
+      rect.width > 0 && rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom);
+    if (!rects.length) return hideAnswerNote();
+    const markdown = ranges.map(range => noteUI.markdownForRange(range, body)).join('\n\n').trim();
+    if (!markdown) return hideAnswerNote();
+
+    answerSelection = { ...action, markdown };
+    answerSave.hidden = false;
+    const bottom = Math.min(rects.at(-1).bottom, viewport.bottom) + 6;
+    const maxTop = window.innerHeight - answerSave.offsetHeight - 4;
+    const below = bottom <= maxTop;
+    const rect = below ? rects.at(-1) : rects[0];
+    const x = rect.left, y = below ? bottom : Math.max(rect.top, viewport.top) - answerSave.offsetHeight - 6;
+    answerSave.style.left = Math.max(4, Math.min(x, window.innerWidth - answerSave.offsetWidth - 4)) + 'px';
+    answerSave.style.top = Math.max(4, Math.min(y, maxTop)) + 'px';
+  }
+
+  document.addEventListener('selectionchange', showAnswerNote);
+  document.addEventListener('pointerdown', event => {
+    if (answerSave.contains(event.target)) return;
+    selectingAnswer = event.button === 0 && messages.contains(event.target);
+    hideAnswerNote();
+  }, true);
+  document.addEventListener('pointerup', event => {
+    if (!selectingAnswer || event.button !== 0) return;
+    selectingAnswer = false;
+    showAnswerNote();
+  }, true);
+  const cancelAnswerSelection = () => { selectingAnswer = false; hideAnswerNote(); };
+  document.addEventListener('pointercancel', cancelAnswerSelection);
+  window.addEventListener('blur', cancelAnswerSelection);
+  for (const [target, event] of [[window, 'resize'], [messages, 'scroll']]) {
+    target.addEventListener(event, () => { if (answerSelection) showAnswerNote(); }, { passive: true });
+  }
+  answerSave.addEventListener('mousedown', event => { if (event.button === 0) event.preventDefault(); });
+  on('answer-selection-save', async () => {
+    const selection = answerSelection;
+    hideAnswerNote();
+    if (!selection) return;
+    if (document.activeElement === answerSave) messages.focus({ preventScroll: true });
+    document.getSelection()?.removeAllRanges();
+    const receipt = selection.save(selection.markdown);
+    if (receipt && await noteReceiptUI.whenSettled(receipt.id) && key() === selection.ownerKey &&
+      $('tab-chat').classList.contains('active')) notice('已将选中内容记入本篇笔记。');
+  });
+
   async function renderMessages() {
     const current = key(), session = await api.session(current); if (key() !== current) return;
     const materialID=session.lastContextID||null;
@@ -421,7 +498,13 @@
       if (m.role === "assistant" && m.text) {
         const actions = document.createElement("div"); actions.className = "message-actions";
         const receiptHost=document.createElement('div');receiptHost.className='message-note-receipt';
-        for (const [text, fn] of [["记入笔记", () => {const receipt=appendNote("\n\n### 问答摘记\n\n" + m.text + "\n",{host:receiptHost,ownerKey:current});if(receipt)messageReceipts.set(m,receipt.id);}],["复制", () => api.copy(m.text)]]) { const b = document.createElement("button"); b.className = "text-button"; b.textContent = text; b.addEventListener("click", () => run(fn)); actions.append(b); }
+        const save = text => {
+          const receipt = appendNote("\n\n### 问答摘记\n\n" + text + "\n", { host: receiptHost, ownerKey: current });
+          if (receipt) messageReceipts.set(m, receipt.id);
+          return receipt;
+        };
+        answerNotes.set(body, { ownerKey: current, save });
+        for (const [text, fn] of [["记入笔记", () => save(m.text)],["复制", () => api.copy(m.text)]]) { const b = document.createElement("button"); b.className = "text-button"; b.textContent = text; b.addEventListener("click", () => run(fn)); actions.append(b); }
         const info = document.createElement('p'); info.className = 'message-model-info'; info.hidden = true; info.id = 'message-model-info-' + (++messageDetailSerial);
         const provider = {deepseek:'DeepSeek',chatgpt:'ChatGPT','chatgpt-web':'ChatGPT 网页'}[m.provider] || m.provider;
         info.textContent = m.model ? '模型：' + m.model + (provider ? ' · ' + provider : '（引擎未记录）') : provider ? '引擎：' + provider + '；具体模型未记录。' : '这条历史回答未记录模型信息。';
@@ -520,12 +603,22 @@
   function prereadConfigSnapshot(){const s=api.settings;return {provider:s.chatProvider,model:s.chatProvider==='deepseek'?s.chatDeepseekModel:s.model,effort:s.chatProvider==='deepseek'?'none':s.chatGPTEffort};}
   function prereadControls() {
     const busy = !!paper && api.preread.jobs.has(key());
+    const ready = readingSnapshot?.state === 'ready';
+    const canStart = !!paper && !api.chatBusy && !sending && !planningRead && !api.preread.jobs.size;
     $('preread-plan').disabled=!paper||busy||api.chatBusy||planningRead;
     const labels = {unprepared:'未准备',extracted:'已提取',ready:'已预读',stale:'需更新',unchecked:'待核对',unavailable:'待检查'};
-    $('chat-preread-open').disabled=!paper;$('chat-preread-open').textContent=busy?'预读中':planningRead?'准备中':'预读 · '+(labels[readingSnapshot?.state]||'待核对');
-    $('chat-preread-open').title = readingSnapshot?.text || '查看本机阅读状态，准备范围并预读整篇文字';
+    const label = busy ? '预读中' : planningRead ? '准备中' : labels[readingSnapshot?.state] || '待核对';
+    const start = $('chat-preread-start'), details = $('chat-preread-open');
+    start.textContent = busy || planningRead ? label : ready ? '查看提要' : '开始预读';
+    start.disabled = ready ? !paper || busy || planningRead : !canStart;
+    start.title = !paper ? '先在 Zotero 中打开一篇 PDF' : busy || planningRead ? '在右侧预读详情中查看进度或停止' :
+      ready ? '打开本篇已保存的论文预读.md' : '用当前问答模型预读本篇可提取的全部文字，将使用模型额度';
+    details.disabled = !paper;
+    $('chat-preread-label').textContent = busy || planningRead ? '详情' : label;
+    details.title = '预读详情与费用 · ' + label;
+    details.setAttribute('aria-label', details.title);
     $('preread-state').textContent = readingSnapshot?.text || (paper ? '正在核对本机阅读资料，不调用模型…' : '打开 PDF 后查看阅读状态。');
-    $('preread-start').disabled = $('preread-rebuild').disabled = !paper || busy || api.chatBusy || planningRead || (!prereadPlan||prereadPlan.key!==key());
+    $('preread-start').disabled = $('preread-rebuild').disabled = !canStart || prereadPlan?.key !== key();
     $('preread-stop').hidden = !busy&&!planningRead;$('preread-stop').textContent=planningRead?'停止准备':'停止预读'; $('preread-open').disabled = !paper;$('preread-open').textContent='打开预读文档';
     const status = paper && api.preread.status.get(key()); if (status) { $('preread-status').textContent = status.text; $('preread-status').classList.toggle('feature-error', !!status.error); }
   }
@@ -553,19 +646,35 @@
     try { await api.preread.run(target, { rebuild,expected:prereadPlan });if(prereadPlan?.key===target.key)prereadPlan.reusable=true; if (key() === target.key && !api.settings.smartReading) await saveInstant('chat',{ smartReading: true }); }
     finally { await refreshReadingState(); }
   }
-  on('chat-preread-open',async()=>{await openReading();locate('preread-section');$('preread-plan').focus({preventScroll:true});});
+  async function openPrereadDocument() {
+    const target = paper;
+    if (!target || !await api.preread.read(target)) throw new Error('请先完成模型预读。');
+    if (key() === target.key) await api.openPaperDocument(target, 'preread');
+  }
+  on('chat-preread-start', () => readingSnapshot?.state === 'ready' ? openPrereadDocument() : preread());
+  on('chat-preread-open', async () => {
+    await openReading();
+    if ($('reading-dialog').open) locate($('preread-stop').hidden ? 'preread-plan' : 'preread-stop');
+  });
   on('preread-plan',async()=>{
     if(!paper||planningRead)return;const target=paper,current=key(),controller=new AbortController();planController=controller;planningRead=true;prereadControls();
     $('preread-plan-info').textContent='正在本机准备文字，不调用模型…';
     try{
       const plan=await api.preread.plan(target,{signal:controller.signal});if(key()!==current)return;if(JSON.stringify(plan.config)!==JSON.stringify(prereadConfigSnapshot()))throw new Error('模型已改变，请重新准备预读范围与费用。');prereadPlan=plan;
-      const cost=plan.cost,amount=cost?(cost.equivalent?'API 等效 ':'')+(cost.currency==='USD'?'US$':'¥')+cost.low.toPrecision(3)+'–'+cost.high.toPrecision(3):'当前模型没有本机单价，费用未知';
-      $('preread-plan-info').textContent=plan.config.model+' · '+plan.pages+'页 · '+plan.characters.toLocaleString()+'字符 · '+plan.batches+'段，含整合约'+plan.requests+'次请求。'+(plan.emptyPages?plan.emptyPages+'页未提取到文字。':'')+'重新预读参考估算：'+amount+'（非费用上限；推理、分词与输出会影响实际消耗）。'+(plan.reusable?'已有有效提要，点击复用不调用模型。':'')+'仅预读可提取文字，不含图表图片。';
+      const cost = plan.cost;
+      const chatgpt = plan.config.provider === 'chatgpt';
+      const billing = chatgpt ? '使用 ChatGPT 套餐额度。' : '使用 DeepSeek API 余额。';
+      const estimate = cost ? (chatgpt ? '重新预读的 API 等效金额约为 ' : '重新预读费用约为 ') +
+        (cost.currency === 'USD' ? 'US$' : '¥') + cost.low.toPrecision(3) + '–' + cost.high.toPrecision(3) +
+        '（非费用上限）。实际用量取决于分词、推理和输出。' : '本机没有该模型的单价，费用未知。';
+      $('preread-plan-info').textContent = plan.config.model+' · '+plan.pages+'页 · '+plan.characters.toLocaleString()+'字符 · '+plan.batches+'段，含整合约'+plan.requests+'次请求。'+
+        (plan.emptyPages ? plan.emptyPages+'页未提取到文字。' : '') + billing + estimate +
+        (plan.reusable ? '已有有效提要，点击复用不调用模型。' : '') + '仅预读可提取文字，不含图表图片。';
     }catch(e){if(key()===current){prereadPlan=null;$('preread-plan-info').textContent=PCore.safeError(e.message);}throw e;}
     finally{planningRead=false;if(planController===controller)planController=null;prereadControls();}
   });
   on('preread-start', () => preread()); on('preread-rebuild', () => preread(true)); on('preread-stop', () => {if(planController)planController.abort();else api.preread.stop(key());});
-  on('preread-open', async () => { if (!await api.preread.read(paper)) throw new Error('请先完成模型预读。'); await api.openPaperDocument(paper, 'preread'); });
+  on('preread-open', openPrereadDocument);
   async function searchReading(rebuild = false, preview = false) {
     if (readingSearching || !paper) return;
     const target = paper, current = key(), query = $('reading-query').value.trim();
@@ -880,6 +989,12 @@
   }
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (!answerSave.hidden) {
+      e.preventDefault();
+      if (document.activeElement === answerSave) messages.focus({ preventScroll: true });
+      hideAnswerNote();
+      return;
+    }
     const active = !$('quick-menu').hidden ? 'quick-toggle' : !$('screenshot-options').hidden ? 'screenshot-options-toggle' : $('organization-menu').open ? 'organization-menu' : readingScopeUI?.disclosure.open?'reading-scope': '';
     if (!active) { if (readingFocus) { e.preventDefault(); setReadingFocus(false); $('chat-focus').focus(); } return; }
     e.preventDefault(); closePopovers(); (active==='reading-scope'?readingScopeUI.summary:active === 'organization-menu' ? $(active).querySelector('summary') : $(active)).focus({preventScroll:true});
@@ -913,7 +1028,10 @@
   const unsubscribe = api.subscribe(event => {
     if(event.type==='appearance')settleMotions();
     if (event.type === 'noteClear' && paper?.key === event.key) featureControls();
-    if (event.type === 'preread' && paper?.key === event.key) { prereadControls();if(!api.preread.jobs.has(key()))run(refreshReadingState); }
+    if (event.type === 'preread') {
+      prereadControls();
+      if (paper?.key === event.key && !api.preread.jobs.has(event.key)) run(refreshReadingState);
+    }
     if (event.type === 'readingReady' && paper?.key === event.key) run(refreshReadingState);
     if(event.type==='readingScope')readingScopeUI.accept(event);
     if(event.type==='settingsRefreshError')notice('设置已保存；划词浮窗暂未刷新，可重新划选后查看。',true);

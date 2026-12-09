@@ -11,7 +11,6 @@ html[data-pc-theme] .brand img{display:none}
 html[data-pc-theme] .brand:before{content:'';width:23px;height:23px;flex:none;background:var(--green);mask:url(icons/book-open.svg) center/contain no-repeat}
 html[data-pc-theme] .workspace-header.collapsed .brand:before{width:23px;height:23px}
 html[data-pc-theme] .topbar{flex-wrap:wrap}
-html[data-pc-theme] .connection{flex:1 1 100%;max-width:none;justify-content:flex-end;color:var(--muted)}
 html[data-pc-theme] .header-toggle{min-width:0}
 html[data-pc-theme] .header-chevron{margin-left:auto}
 html[data-pc-theme] .paper-row{background:var(--paper);border-color:var(--border)}
@@ -32,10 +31,7 @@ html[data-pc-theme] .vocab-placeholder{color:var(--muted)}
 html[data-pc-theme] .vocab-card-open:hover:not(:disabled){background:var(--soft)}
 html[data-pc-theme] .organization-menu .highlights-bar,html[data-pc-theme] dialog{box-shadow:0 8px 28px var(--theme-shadow)}
 html[data-pc-theme] .status.online{color:var(--green)}
-html[data-pc-theme] .workspace-header .connection .status{color:var(--muted)}
-html[data-pc-theme] .workspace-header .connection .status.online{color:var(--green)}
 html[data-pc-theme] button:hover:not(:disabled){border-color:var(--border)}
-html[data-pc-theme] .workspace-header .connection button{background:var(--paper);color:var(--ink);border-color:var(--border)}
 .appearance-picker{position:relative;flex:none;z-index:30}
 .appearance-toggle{min-width:73px;min-height:30px;padding:3px 7px;font-size:11.5px;background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:6px}
 .appearance-menu{position:fixed;inset:auto;margin:0;width:170px;max-height:calc(100vh - 16px);overflow:auto;padding:5px;border:1px solid var(--border);border-radius:9px;background:var(--glass);color:var(--ink);box-shadow:0 7px 24px var(--theme-shadow);backdrop-filter:blur(10px);z-index:1000}
@@ -165,7 +161,6 @@ html[data-pc-theme] body :is(#note-file-path,#highlights-folder-path,#settings-s
 .note-optional-tools{flex:0 1 auto;min-height:0;max-height:36%;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .note-optional-tools .note-find,.note-optional-tools .excerpt-tools{max-width:100%}
 html[data-pc-theme] .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
-html[data-pc-theme] .connection{grid-column:1/-1}
 html[data-pc-theme] body #toggle-note-source{width:128px;min-width:128px;flex:none}
 .web-more{position:relative;flex:none}.web-more-menu{position:absolute;top:calc(100% + 5px);right:0;z-index:25;min-width:150px;display:grid;gap:5px;padding:7px;background:var(--paper);border:1px solid var(--border);border-radius:7px;box-shadow:0 7px 22px var(--theme-shadow)}
 .web-tools .web-more-menu>button{width:100%;min-width:0;min-height:32px;text-align:left;justify-content:flex-start}

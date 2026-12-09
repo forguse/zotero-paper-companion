@@ -30,7 +30,7 @@ function startup(){(async()=>{
   el('header-toggle').click();await wait(()=>pc.settings.headerCollapsed,'collapsed header');await pause();
   check(ui.querySelector('.workspace-header').getBoundingClientRect().height<=42&&el('header-toggle').getAttribute('aria-expanded')==='false'&&win.getComputedStyle(el('header-paper')).display==='none','brand header collapses to a single visible line with an accessible expand button');
   check(JSON.parse(await IOUtils.readUTF8(PathUtils.join(pc.dir,'settings.json'))).headerCollapsed===true,'header collapse preference is saved locally without network');
-  el('header-toggle').click();await wait(()=>!pc.settings.headerCollapsed,'expanded header');check(win.getComputedStyle(el('paper')).display!=='none'&&el('connect'),'expanding retains paper switching follow and account controls');
+  el('header-toggle').click();await wait(()=>!pc.settings.headerCollapsed,'expanded header');check(win.getComputedStyle(el('paper')).display!=='none'&&el('follow')&&!ui.querySelector('.workspace-header #connect'),'expanding keeps the paper controls in the header');
   tab('highlights');el('jump-review').click();check(el('stage-highlights').hidden&&!el('stage-review').hidden&&el('jump-review').getAttribute('aria-selected')==='true','review and highlights are mutually exclusive real subpages');
   el('jump-review').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));check(!el('stage-highlights').hidden&&el('stage-review').hidden,'document tabs support keyboard switching without scrolling');
   // Persist the long fixture so in-flight settings refreshes cannot replace a
@@ -120,7 +120,10 @@ function startup(){(async()=>{
   for(const[width,height]of[[260,430],[340,760],[520,900]]){
    viewport.style.width=width+'px';viewport.style.height=height+'px';await wait(()=>layout.innerWidth===width&&layout.innerHeight===height,'viewport resize');
    for(const name of ['chat','translate','notes','vocabulary','highlights','settings']){ld.getElementById('nav-'+name).click();await pause();const pane=ld.getElementById('tab-'+name);check(pane.scrollWidth<=pane.clientWidth+1&&ld.documentElement.scrollWidth<=width+1,`${name} page fits ${width}x${height} without horizontal overflow`);}
-   await pc.saveSettings({chatProvider:'deepseek',headerCollapsed:false});ld.getElementById('nav-chat').click();await pause();
+   await pc.saveSettings({headerCollapsed:false});ld.getElementById('nav-chat').click();await pause();
+   const connect=ld.getElementById('connect'),cr=connect.getBoundingClientRect(),connectionHit=ld.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2);
+   check(connect.contains(connectionHit)&&ld.querySelector('.chat-log').clientHeight>=40&&ld.getElementById('send').getBoundingClientRect().bottom<=height+1,`ChatGPT connection, replies and Send fit together at ${width}x${height}`);
+   await pc.saveSettings({chatProvider:'deepseek'});await pause();
    const log=ld.querySelector('.chat-log').getBoundingClientRect(),compose=ld.querySelector('.composer').getBoundingClientRect();
    debug=()=>({log:log.toJSON(),compose:compose.toJSON(),sections:[...ld.querySelectorAll('.workspace-header,.tabs,.chat-reading-bar,#chat-options')].map(n=>({name:n.id||n.className,height:n.getBoundingClientRect().height}))});
    if(width===260){const canvas=ld.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawWindow(layout,0,0,width,height,'white');await IOUtils.write(PathUtils.join(PathUtils.parent(output),'workspace-short-chat.png'),Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),v=>v.charCodeAt(0)));}

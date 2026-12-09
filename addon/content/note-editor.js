@@ -210,6 +210,19 @@ var PCNoteEditor = class {
     }
     flush(); return parts.join('\n\n');
   }
+  markdownForRange(range, root) {
+    const fragment = range.cloneContents();
+    const common = range.commonAncestorContainer;
+    let selected = fragment;
+    // A range wholly inside a styled node omits that node from its clone.
+    // Restore the surrounding Markdown structure up to the message body.
+    for (let node = common.nodeType === 1 ? common : common.parentElement; node && node !== root; node = node.parentElement) {
+      const wrapper = node.cloneNode(false);
+      wrapper.append(selected);
+      selected = wrapper;
+    }
+    return selected === fragment ? this.children(fragment) : this.block(selected);
+  }
   serialize() {
     if (!this.container.textContent && !this.container.querySelector('hr')) return '';
     let out = '', lastOriginal = false;

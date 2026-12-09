@@ -1,4 +1,47 @@
 // Disposable Zotero integration: real local files, fake PDF and model responses.
+async function checkWindowsLongPaths(pc, fixture, base, check, wait) {
+ const title='Synthetic storage paper '.padEnd(100,'t');
+ const filename='Fixture Author - 2023 - '.padEnd(114,'f')+'.pdf';
+ const parent=base.length>=46 ? base : PathUtils.join(base,'s'.repeat(Math.max(1,45-base.length)));
+ await IOUtils.makeDirectory(parent,{ignoreExisting:true});
+ const source=PathUtils.join(parent,filename);await IOUtils.copy(fixture,source,{noOverwrite:true});
+ const oldDir=PathUtils.join(parent,title),oldPDF=PathUtils.join(oldDir,filename);
+ await IOUtils.makeDirectory(oldDir,{ignoreExisting:false});
+ const sentinel=PathUtils.join(oldDir,'原有笔记.md');await IOUtils.writeUTF8(sentinel,'keep this file');
+ const item=new Zotero.Item('journalArticle');item.setField('title',title);await item.saveTx();
+ const attachment=await Zotero.Attachments.linkFromFile({file:source,parentItemID:item.id,contentType:'application/pdf'});
+ const paper=await pc.paperInfo(attachment.id);
+ await Zotero.Reader.open(attachment.id);await pc.openPanel({readerID:attachment.id});
+ await wait(()=>pc.panel?.document.getElementById('paper').value===String(attachment.id)
+   &&pc.panel.document.getElementById('note-preview').textContent.includes(title),'open long-title PDF in sidebar');
+ const paths=await pc.files.ensure(paper);
+ check(oldPDF.length>259&&paths.pdf.length<=259&&PathUtils.parent(paths.dir)===parent&&PathUtils.filename(paths.pdf)===filename,
+   'Windows opens the PDF beside its original using a shorter title folder ('+oldPDF.length+' to '+paths.pdf.length+' UTF-16 units)');
+ const bytes=await IOUtils.read(source),copy=await IOUtils.read(paths.pdf);
+ check((await pc.pdfSource(paper))===source&&bytes.length===copy.length&&bytes.every((b,i)=>b===copy[i])
+   &&(await IOUtils.readUTF8(sentinel))==='keep this file','source attachment, PDF bytes and pre-existing folder contents survive');
+ const win=pc.panel,editor=win.document.getElementById('note-editor');
+ editor.value='# Long path user note';editor.dispatchEvent(new win.Event('input',{bubbles:true}));await pc.flushNote(paper.key);
+ const reloaded=new pc.files.constructor(pc);await reloaded.init();const reopened=await reloaded.ensure(paper);
+ check(reopened.dir===paths.dir&&(await IOUtils.readUTF8(reopened.note))===editor.value,'a direct sidebar edit persists across storage reinitialization');
+
+ const deep=PathUtils.join(base,'d'.repeat(Math.max(1,169-base.length)));await IOUtils.makeDirectory(deep);
+ const moved=await pc.changePaperFolder(paper,deep);
+ check(PathUtils.filename(moved.pdf)==='论文.pdf'&&moved.pdf.length<=259&&(await IOUtils.readUTF8(moved.note))==='# Long path user note',
+   'a deep custom parent accepts a short PDF copy name and preserves the note');
+ await pc.note(paper);await IOUtils.writeUTF8(moved.note,'# External edit');
+ pc.saveNote(paper.key,'# Next sidebar edit');await pc.flushNote(paper.key);
+ const backups=await IOUtils.getChildren(moved.backups),external=backups.find(p=>PathUtils.filename(p).startsWith('阅读笔记-外部修改-'));
+ check(external&&(external+'.tmp').length<=259&&(await IOUtils.readUTF8(external))==='# External edit'
+   &&(await IOUtils.readUTF8(moved.note))==='# Next sidebar edit','external-edit backup and atomic note save work at the deep location');
+ const impossible=PathUtils.join(base,'z'.repeat(Math.max(1,219-base.length)));await IOUtils.makeDirectory(impossible);
+ let reason='';try{await pc.changePaperFolder(paper,impossible);}catch(error){reason=error.message;}
+ check(reason.includes('更改存放位置')&&!(await IOUtils.getChildren(impossible)).length&&pc.files.locations[paper.key].dir===moved.dir,
+   'an unusable parent gives actionable feedback before creating a folder or changing the recorded location');
+ const restored=await pc.changePaperFolder(paper,parent);
+ check(PathUtils.filename(restored.pdf)===filename&&(await pc.pdfSource(paper))===source
+   &&(await IOUtils.readUTF8(restored.note))==='# Next sidebar edit','a shorter location restores the original copy filename and retains later edits');
+}
 function startup() {
  (async()=>{
   const results=[],output='__OUTPUT__';
@@ -58,6 +101,7 @@ function startup() {
    pc.files.ensure=ensure;const recover=pc.choosePaperFolder.bind(pc);pc.choosePaperFolder=p=>pc.changePaperFolder(p,custom);blockedUI.querySelector('[data-tab="settings"]').click();blockedUI.getElementById('paper-folder-change').click();await wait(()=>!!pc.files.locations[blockedKey]&&!pc.files.changing.has(blockedKey)&&blockedUI.getElementById('note-preview').getAttribute('contenteditable')==='true','recover through folder settings');pc.choosePaperFolder=recover;
    check(!blockedUI.getElementById('note-editor').disabled&&blockedUI.getElementById('note-preview').textContent.includes('Unreadable folder test'),'choosing a writable location restores direct editing after initial location error');
    try{const win=pc.panel,canvas=ui.createElement('canvas');canvas.width=win.innerWidth;canvas.height=win.innerHeight;ui.getElementById('tab-settings').scrollTop=0;canvas.getContext('2d').drawWindow(win,0,0,canvas.width,canvas.height,'white');await IOUtils.write('__SCREENSHOT__',Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0)));}catch(e){results.push('Screenshot unavailable: '+e.message);}
+   if(Zotero.isWin)await checkWindowsLongPaths(pc,'__PDF__',PathUtils.parent(output),check,wait);
    await IOUtils.writeUTF8(output,JSON.stringify({ok:true,version:Zotero.version,platform:'Windows',results},null,2));
   }catch(e){await IOUtils.writeUTF8(output,JSON.stringify({ok:false,error:e.message,stack:e.stack,results},null,2));}
   finally{Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);}

@@ -68,6 +68,40 @@ function startup() {
    const capture=async name=>{await pause();const c=doc.createElement('canvas'),scale=win.devicePixelRatio;c.width=Math.round(win.innerWidth*scale);c.height=Math.round(win.innerHeight*scale);c.getContext('2d').scale(scale,scale);c.getContext('2d').drawWindow(win,0,0,win.innerWidth,win.innerHeight,'white');const path=PathUtils.join(PathUtils.parent(output),name+'.png');await IOUtils.write(path,Uint8Array.from(atob(c.toDataURL().split(',')[1]),x=>x.charCodeAt(0)));shots.push(path);};
    await capture('chat-without-sender-headings');frame.style.width='260px';await wait(()=>win.innerWidth===260,'detail screenshot width');detail(first).click();$('messages').scrollTop=0;await capture('chat-model-details-narrow');
    check(articles().length===session.messages.length&&action(first,'记入笔记')&&action(first,'复制')&&$('send'),'conversation state and core actions remain available');
+   const connection=$('chat-connection'),connect=$('connect'),status=$('status');
+   check(connection.hidden&&!doc.querySelector('.workspace-header #connect')&&connection.previousElementSibling.classList.contains('chat-reading-bar'),'the ChatGPT connection belongs to the model tools area and is hidden for DeepSeek');
+   const originalLogin=pc.auth.login,originalJSON=pc.json;
+   let catalogRequests=0,finishCatalog;
+   try {
+    pc.auth.login=async()=>({clientID:'fixture-layout-account',token:'fake-layout-token'});
+    pc.json=(url,{signal})=>{
+     if(!url.endsWith('/models'))throw Error('Unexpected fixture request');
+     catalogRequests++;
+     return new Promise((resolve,reject)=>{
+      finishCatalog=resolve;
+      signal.addEventListener('abort',()=>reject(Error('Fixture cancelled')),{once:true});
+     });
+    };
+    await pc.saveSettings({chatProvider:'chatgpt',chatOptionsCollapsed:true});
+    check(!connection.hidden&&$('chat-options').hidden&&status.textContent==='未连接'&&connect.classList.contains('primary')&&catalogRequests===0,'the narrow collapsed workspace offers an explicit Connect action with no automatic request');
+    $('chat-options-toggle').click();await wait(()=>$('chat-options-toggle').getAttribute('aria-expanded')==='true','expanded model tools');await pause();
+    connect.click();await wait(()=>catalogRequests===1,'explicit Connect click');
+    const button=connect.getBoundingClientRect(),hit=doc.elementFromPoint(button.left+button.width/2,button.top+button.height/2);
+    check(status.textContent==='连接中'&&connect.textContent==='取消连接'&&button.right<=win.innerWidth&&connect.contains(hit),'the pending authorization notice leaves Cancel visible and clickable in the narrow sidebar');
+    connect.click();await wait(()=>pc.state==='offline'&&$('notice').hidden,'explicit cancellation');
+    check(status.textContent==='未连接'&&connect.textContent==='连接 ChatGPT'&&catalogRequests===1,'Cancel restores the Connect action');
+    connect.click();await wait(()=>catalogRequests===2,'explicit reconnect');
+    finishCatalog({models:[{slug:'fixture-model',display_name:'演示模型'}]});
+    await wait(()=>status.textContent==='已授权','fixture authorized');
+    check(connect.textContent==='断开 ChatGPT'&&!connect.classList.contains('primary')&&$('model').value==='fixture-model','the relocated control shows authorization, populates the selector and offers Disconnect');
+    await capture('chat-connection-authorized');
+    connect.click();await wait(()=>pc.state==='offline','explicit disconnect');
+    check(connect.classList.contains('primary')&&status.textContent==='未连接'&&catalogRequests===2,'Disconnect restores the explicit Connect action');
+    $('chat-focus').click();check(connection.hidden,'focus mode folds connection controls with the model tools');
+    $('chat-options-toggle').click();check(!connection.hidden,'the connection becomes reachable when tools are opened in focus mode');
+    $('chat-focus').click();
+    await pc.saveSettings({chatProvider:'deepseek'});check(connection.hidden&&catalogRequests===2,'switching to DeepSeek hides the connection without a model request');
+   } finally {pc.auth.login=originalLogin;pc.json=originalJSON;}
    check(requests===0,'all chat presentation checks stay local without a provider request');
    await IOUtils.writeUTF8(output,JSON.stringify({ok:true,results,shots,viewport:{width:win.innerWidth,height:win.innerHeight,dpr:win.devicePixelRatio}},null,2));
   } catch(e){await IOUtils.writeUTF8(output,JSON.stringify({ok:false,error:e.message,stack:e.stack,debug:debug(),results,shots},null,2));}
